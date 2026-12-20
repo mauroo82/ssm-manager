@@ -31,6 +31,41 @@ const SSM_API_TOKEN =
     };
 })();
 
+/**
+ * Escapes a value for safe insertion into HTML, either as element text or
+ * inside a double/single-quoted attribute value.
+ *
+ * Must be applied to EVERY dynamic value placed in an innerHTML template:
+ * instance names, tags and other AWS data can be set by anyone with EC2
+ * permissions in the account, and markup injected into this window could
+ * call the local API.
+ * @param {*} value - Any value (null/undefined become an empty string).
+ * @returns {string} HTML-safe text.
+ */
+function escapeHtml(value) {
+    return String(value ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+}
+
+/**
+ * Encodes a value as a JavaScript string literal for use as an argument in an
+ * inline event handler, e.g. onclick="app.startSSH(${jsArg(id)})".
+ *
+ * escapeHtml() alone is NOT enough there: the browser decodes HTML entities
+ * in the attribute before running the JavaScript, so an encoded quote would
+ * become a real quote again. JSON.stringify produces a correctly escaped JS
+ * string literal first; escapeHtml then makes it safe inside the attribute.
+ * @param {*} value - The argument value (converted to string).
+ * @returns {string} Attribute-safe JS string literal, including its quotes.
+ */
+function jsArg(value) {
+    return escapeHtml(JSON.stringify(String(value ?? '')));
+}
+
 const app = {
     // State
     isConnected: false,
@@ -560,57 +595,63 @@ const app = {
             ? '<span class="badge badge-fucsia status-badge">SSM</span>'
             : '<span class="badge bg-secondary status-badge">No SSM</span>';
 
+        // Every AWS-provided value is escaped: the Name tag in particular is
+        // free text that anyone with ec2:CreateTags can set (stored XSS).
+        // Values passed to inline handlers go through jsArg() (see its doc).
+        const id    = escapeHtml(instance.id);
+        const idArg = jsArg(instance.id);
+
         card.innerHTML = `
             <div class="instance-card card ${osClass} ${instance.has_ssm ? '' : 'non-ssm'}">
                 <div class="card-body py-2 px-3">
                     <!-- Compact row: always visible -->
                     <div class="d-flex align-items-center gap-2">
                         <button class="btn btn-link p-0 text-muted instance-chevron-btn"
-                                onclick="app.toggleInstanceExpand('${instance.id}')"
+                                onclick="app.toggleInstanceExpand(${idArg})"
                                 data-bs-toggle="tooltip" title="Expand / Collapse">
-                            <i class="bi bi-chevron-right instance-chevron" id="ichev-${instance.id}"></i>
+                            <i class="bi bi-chevron-right instance-chevron" id="ichev-${id}"></i>
                         </button>
-                        <span class="fw-semibold flex-grow-1">${instance.name}</span>
+                        <span class="fw-semibold flex-grow-1">${escapeHtml(instance.name)}</span>
                         <!-- Connection indicator: populated by renderConnections -->
-                        <span id="iconn-ind-${instance.id}"></span>
+                        <span id="iconn-ind-${id}"></span>
                         <div class="d-flex gap-1">
                             ${instance.has_ssm ? `
-                                <button class="btn btn-sm btn-dark" onclick="app.startSSH('${instance.id}')">
+                                <button class="btn btn-sm btn-dark" onclick="app.startSSH(${idArg})">
                                     <i class="bi bi-terminal"></i> SSH
                                 </button>
                                 ${!os.includes('linux') ? `
-                                <button class="btn btn-sm btn-primary" onclick="app.startRDP('${instance.id}')">
+                                <button class="btn btn-sm btn-primary" onclick="app.startRDP(${idArg})">
                                     <i class="bi bi-display"></i> RDP
                                 </button>` : ''}
-                                <button class="btn btn-sm btn-purple text-white" onclick="app.showCustomPortModal('${instance.id}')">
+                                <button class="btn btn-sm btn-purple text-white" onclick="app.showCustomPortModal(${idArg})">
                                     <i class="bi bi-arrow-left-right"></i> Port
                                 </button>
                                 ${!os.includes('windows') ? `
                                 <button class="btn btn-sm btn-success text-white"
-                                        data-instance-id="${instance.id}"
-                                        data-instance-name="${(instance.name || '').replace(/"/g, '&quot;')}"
+                                        data-instance-id="${id}"
+                                        data-instance-name="${escapeHtml(instance.name)}"
                                         onclick="app.openFileTransfer(this.dataset.instanceId, this.dataset.instanceName)"
                                         data-bs-toggle="tooltip" title="File Transfer (SCP)">
                                     <i class="bi bi-files"></i> File
                                 </button>` : ''}
                             ` : ''}
-                            <button class="btn btn-sm btn-ottanio text-white" onclick="app.showInstanceDetails('${instance.id}')">
+                            <button class="btn btn-sm btn-ottanio text-white" onclick="app.showInstanceDetails(${idArg})">
                                 <i class="bi bi-info-circle"></i> Info
                             </button>
                         </div>
                     </div>
                     <!-- Expanded detail section: hidden by default -->
-                    <div class="instance-expand-body" id="iexpand-${instance.id}" style="display:none;">
+                    <div class="instance-expand-body" id="iexpand-${id}" style="display:none;">
                         <div class="mt-2 ps-4 border-top pt-2">
-                            <small class="text-muted d-block mb-1">${instance.id}</small>
+                            <small class="text-muted d-block mb-1">${id}</small>
                             <div class="d-flex flex-wrap gap-1 mb-2">
-                                <span class="badge bg-${statusClass} status-badge">${instance.state}</span>
-                                <span class="badge bg-warning status-badge">${instance.type}</span>
-                                <span class="badge bg-info status-badge">${instance.os}</span>
+                                <span class="badge bg-${statusClass} status-badge">${escapeHtml(instance.state)}</span>
+                                <span class="badge bg-warning status-badge">${escapeHtml(instance.type)}</span>
+                                <span class="badge bg-info status-badge">${escapeHtml(instance.os)}</span>
                                 ${ssmBadge}
                             </div>
                             <!-- Active connections for this instance, populated by renderConnections -->
-                            <div id="iconns-${instance.id}"></div>
+                            <div id="iconns-${id}"></div>
                         </div>
                     </div>
                 </div>
@@ -666,9 +707,9 @@ const app = {
             banner.innerHTML = `
                 <i class="bi bi-arrow-up-circle-fill fs-5"></i>
                 <span>
-                    New version available: <strong>v${data.latest_version}</strong>
-                    (current: v${data.current_version}).
-                    <a href="${data.release_url}" target="_blank" class="alert-link ms-1">Download now</a>
+                    New version available: <strong>v${escapeHtml(data.latest_version)}</strong>
+                    (current: v${escapeHtml(data.current_version)}).
+                    <a href="${escapeHtml(data.release_url)}" target="_blank" class="alert-link ms-1">Download now</a>
                 </span>
                 <button type="button" class="btn-close ms-auto" data-bs-dismiss="alert" aria-label="Close"></button>
             `;
@@ -694,10 +735,13 @@ const app = {
         toast.setAttribute('role', 'alert');
         toast.innerHTML = `
             <div class="d-flex">
-                <div class="toast-body">${message}</div>
+                <div class="toast-body"></div>
                 <button type="button" class="btn-close btn-close-white me-2 m-auto" data-bs-dismiss="toast"></button>
             </div>
         `;
+        // Messages often embed backend errors and instance names: always set
+        // them as plain text, never as HTML.
+        toast.querySelector('.toast-body').textContent = message;
         toastContainer.appendChild(toast);
         const bsToast = new bootstrap.Toast(toast);
         bsToast.show();
@@ -875,7 +919,7 @@ const app = {
                                   rows="5" placeholder="-----BEGIN RSA PRIVATE KEY-----&#10;...&#10;-----END RSA PRIVATE KEY-----"></textarea>
                     </div>
                     <button class="btn btn-sm btn-warning" id="winDecryptBtn"
-                            onclick="app.decryptWindowsPassword('${details.id}')">
+                            onclick="app.decryptWindowsPassword(${jsArg(details.id)})">
                         <i class="bi bi-unlock-fill me-1"></i>Decrypt Password
                     </button>
                     <div id="winPasswordResult" class="mt-2"></div>
@@ -928,22 +972,27 @@ const app = {
             const data = await response.json();
 
             if (!response.ok || data.error) {
-                resultDiv.innerHTML = `<div class="alert alert-danger py-1 mb-0 small">${data.error || 'Decryption failed'}</div>`;
+                resultDiv.innerHTML = `<div class="alert alert-danger py-1 mb-0 small">${escapeHtml(data.error || 'Decryption failed')}</div>`;
             } else {
+                // The password is free text (may contain quotes, < & etc.):
+                // escape it for display and copy it via a listener instead of
+                // embedding it in an inline onclick attribute.
                 resultDiv.innerHTML = `
                     <div class="alert alert-success py-2 mb-0">
                         <div class="small text-muted mb-1">Administrator Password:</div>
                         <div class="d-flex align-items-center gap-2">
-                            <code id="winPassword" class="fs-6 user-select-all">${data.password}</code>
-                            <button class="btn btn-sm btn-outline-secondary py-0"
-                                    onclick="app.copyToClipboard('${data.password}')">
+                            <code id="winPassword" class="fs-6 user-select-all">${escapeHtml(data.password)}</code>
+                            <button class="btn btn-sm btn-outline-secondary py-0" id="winPasswordCopyBtn">
                                 <i class="bi bi-clipboard"></i>
                             </button>
                         </div>
                     </div>`;
+                const password = data.password;
+                document.getElementById('winPasswordCopyBtn')
+                    .addEventListener('click', () => this.copyToClipboard(password));
             }
         } catch (err) {
-            resultDiv.innerHTML = `<div class="alert alert-danger py-1 mb-0 small">Request failed: ${err.message}</div>`;
+            resultDiv.innerHTML = `<div class="alert alert-danger py-1 mb-0 small">Request failed: ${escapeHtml(err.message)}</div>`;
         } finally {
             btn.disabled = false;
             btn.innerHTML = '<i class="bi bi-unlock-fill me-1"></i>Decrypt Password';
@@ -952,13 +1001,16 @@ const app = {
 
     // Helper method to create detail rows
     createDetailRow(label, value) {
+        // Values come from EC2 (name tag, security group names, key name...):
+        // escape both the visible text and the data-value attribute.
+        const safeValue = escapeHtml(value);
         return `
             <tr>
-                <td class="fw-bold" style="width: 35%">${label}:</td>
+                <td class="fw-bold" style="width: 35%">${escapeHtml(label)}:</td>
                 <td>
-                    <span class="copy-value" role="button" data-value="${value}" 
+                    <span class="copy-value" role="button" data-value="${safeValue}"
                           style="cursor: pointer" title="Click to copy">
-                        ${value}
+                        ${safeValue}
                     </span>
                 </td>
             </tr>
@@ -1082,35 +1134,16 @@ const app = {
             if (conn.type === 'RDP' || conn.type === 'Custom Port') {
                 connectionInfo = `
                     <div class="text-muted small">
-                        Local Port: ${conn.localPort}
-                        ${conn.remotePort ? `, Remote Port: ${conn.remotePort}` : ''}
+                        Local Port: ${escapeHtml(conn.localPort)}
+                        ${conn.remotePort ? `, Remote Port: ${escapeHtml(conn.remotePort)}` : ''}
                     </div>
                 `;
             }
 
+            // NOTE: this object-literal renderConnections is overridden by
+            // app.renderConnections further below; values are escaped anyway
+            // so the method stays safe if it is ever used again.
             element.innerHTML = `
-                <!--
-                <div class="d-flex justify-content-between align-items-start">
-                    <div>
-                        <div class="d-flex align-items-center gap-2">
-                            
-                            <span class="badge bg-${this.getConnectionTypeColor(conn.type)}">
-                                ${conn.type}
-                            </span>
-                          
-                            
-                            <div class="text-muted small"><b>ID: ${this.getInstanceName(conn.instanceId)}</b</div>
-                            ${connectionInfo}
-                            <div class="text-muted small">Started at ${timestamp}</div>
-                        </div>
-                        
-                    </div>
-                    <button class="btn btn-sm btn-outline-danger" 
-                            onclick="app.terminateConnection('${conn.id}')">
-                        <i class="bi bi-x-lg"></i>
-                    </button>
-                </div>
-                -->
                 <div class="d-flex justify-content-between align-items-start">
                     <div>
                         <div class="d-flex align-items-center gap-2">
@@ -1118,15 +1151,15 @@ const app = {
                                 ${this.getConnectionTypeColor(conn.type) === 'dark' ? 'bg-dark' : ''} 
                                 ${this.getConnectionTypeColor(conn.type) === 'primary' ? 'bg-primary' : ''}" 
                                 style="${this.getConnectionTypeColor(conn.type) === '#800080' ? `background-color: #800080;` : ''}">
-                                ${conn.type}
+                                ${escapeHtml(conn.type)}
                             </span>
                         </div>
-                        <div class="text-muted small"><b>ID: ${this.getInstanceName(conn.instanceId)}</b></div>
+                        <div class="text-muted small"><b>ID: ${escapeHtml(this.getInstanceName(conn.instanceId))}</b></div>
                         ${connectionInfo}
                         <div class="text-muted small">Started at ${timestamp}</div>
                     </div>
-                    <button class="btn btn-sm btn-outline-danger" 
-                            onclick="app.terminateConnection('${conn.id}')">
+                    <button class="btn btn-sm btn-outline-danger"
+                            onclick="app.terminateConnection(${jsArg(conn.id)})">
                         <i class="bi bi-x-lg"></i>
                     </button>
                 </div>
@@ -1498,7 +1531,7 @@ const app = {
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify(requestData)
             });
-    
+
             // On HTTP 400 the backend explains which field is invalid
             // (e.g. "Invalid remote host"): show that instead of a generic error.
             if (!response.ok) {
@@ -1577,21 +1610,25 @@ const app = {
                 const badgeClass = color.startsWith('#') ? 'badge' : `badge bg-${color}`;
                 const badgeStyle = color.startsWith('#') ? `background-color:${color};color:#fff` : '';
 
-                // Port info: local port + remote port + optional clickable link
+                // Port info: local port + remote port + optional clickable link.
+                // Ports come from the backend response: escaped like any other
+                // server-provided value.
+                const localPort  = escapeHtml(conn.localPort);
+                const remotePort = escapeHtml(conn.remotePort);
                 let portInfo = '';
                 if (conn.localPort) {
-                    portInfo = `<span class="text-muted ms-1">local&nbsp;${conn.localPort}`;
-                    if (conn.remotePort) portInfo += `&nbsp;·&nbsp;remote&nbsp;${conn.remotePort}`;
+                    portInfo = `<span class="text-muted ms-1">local&nbsp;${localPort}`;
+                    if (conn.remotePort) portInfo += `&nbsp;·&nbsp;remote&nbsp;${remotePort}`;
                     portInfo += `</span>`;
 
                     // Clickable localhost link for Custom Port / Remote Host Port only
                     if (conn.type === 'Custom Port' || conn.type === 'Remote Host Port') {
                         const proto = (conn.remotePort === 443 || conn.remotePort === '443') ? 'https' : 'http';
-                        portInfo += `&nbsp;<a href="${proto}://localhost:${conn.localPort}"
+                        portInfo += `&nbsp;<a href="${proto}://localhost:${localPort}"
                                            target="_blank"
                                            class="conn-link"
                                            onclick="event.stopPropagation()">
-                                            <i class="bi bi-box-arrow-up-right" style="font-size:0.7rem"></i>&nbsp;localhost:${conn.localPort}
+                                            <i class="bi bi-box-arrow-up-right" style="font-size:0.7rem"></i>&nbsp;localhost:${localPort}
                                          </a>`;
                     }
                 }
@@ -1599,14 +1636,14 @@ const app = {
                 return `
                     <div class="instance-conn-item d-flex align-items-center justify-content-between mt-1">
                         <div class="d-flex align-items-center gap-2 flex-wrap">
-                            <span class="${badgeClass}" style="${badgeStyle}">${conn.type}</span>
+                            <span class="${badgeClass}" style="${badgeStyle}">${escapeHtml(conn.type)}</span>
                             <small class="text-muted d-flex align-items-center gap-1">
                                 <i class="bi bi-clock" style="font-size:0.7rem"></i>${ts}
                             </small>
                             ${portInfo}
                         </div>
                         <button class="btn btn-sm btn-outline-danger py-0 px-1 ms-1 flex-shrink-0"
-                                onclick="app.terminateConnection('${conn.id}')">
+                                onclick="app.terminateConnection(${jsArg(conn.id)})">
                             <i class="bi bi-x-lg" style="font-size:0.7rem"></i>
                         </button>
                     </div>
