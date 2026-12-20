@@ -1,17 +1,27 @@
-# Runtime + build dependencies for SSM Manager.
-# Install with: pip install -r requirements.txt
-# Development-only tools (icon generation) live in requirements-dev.txt.
-backports.tarfile==1.2.0
-boto3==1.42.91
+# Runtime + build dependencies for SSM Manager (Python 3.14).
+#
+# Official builds use a CLEAN venv with ONLY this file installed (.venv-build,
+# see README "Building from Source"): PyInstaller bundles optional packages it
+# finds in the environment, so dev tools must live in a separate venv.
+# Development-only tools are listed in requirements-dev.txt.
+#
+# Only direct dependencies are listed; transitive versions are recorded in the
+# SBOM generated at every build (installer/sbom.cdx.json).
+
+# --- Application ---
+boto3==1.45.5
 flask==3.1.3
-importlib-metadata==8.0.0
-importlib-resources==6.4.0
-jaraco.collections==5.1.0
-psutil==6.1.0
-pyinstaller==6.11.0
+psutil==7.2.2
 pywebview==6.2.1
-tomli==2.0.1
-# Security pins — keep at or above these versions (known CVEs below them):
+# pywebview's Windows backend (WinForms + WebView2 through .NET). Pinned
+# explicitly: a mismatch here makes the window fail to start.
+pythonnet==3.2.1
+clr_loader==0.3.1
+
+# --- Build ---
+pyinstaller==6.22.3
+
+# --- Security pins: keep at or above these versions (known CVEs below them) ---
 # cryptography < 50.0.0: CVE-2026-69247, CVE-2026-69248, CVE-2026-69249, bundled OpenSSL (GHSA-537c-gmf6-5ccf)
 cryptography==51.0.1
 # urllib3 (transitive via botocore) < 2.8.0: CVE-2026-97687, CVE-2026-44431, CVE-2026-44432, CVE-2026-97689
