@@ -7,9 +7,15 @@
     <!-- Per-session API token, injected by security.py; read by app.js and sent
          as the X-SSM-Token header on every /api/* request. -->
     <meta name="ssm-api-token" content="{{ ssm_api_token }}">
+    <!-- Per-session API token, injected by security.py; read by app.js and sent
+         as the X-SSM-Token header on every /api/* request. -->
+    <meta name="ssm-api-token" content="{{ ssm_api_token }}">
     <title>SSM Manager</title>
-    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.8/dist/css/bootstrap.min.css" rel="stylesheet">
-    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.13.1/font/bootstrap-icons.css" rel="stylesheet">
+    <!-- Bootstrap + Bootstrap Icons are vendored locally (static/vendor/, see the
+         README there) instead of loaded from a CDN: a compromised CDN would run
+         code inside the app window, and the UI must render without internet. -->
+    <link href="{{ url_for('static', filename='vendor/bootstrap/css/bootstrap.min.css') }}" rel="stylesheet">
+    <link href="{{ url_for('static', filename='vendor/bootstrap-icons/bootstrap-icons.min.css') }}" rel="stylesheet">
     <style>
         .instance-card {
             transition: all 0.3s ease;
@@ -531,7 +537,7 @@
         </div>
     </div>
     <!-- Scripts -->
-    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.8/dist/js/bootstrap.bundle.min.js"></script>
+    <script src="{{ url_for('static', filename='vendor/bootstrap/js/bootstrap.bundle.min.js') }}"></script>
     <script src="{{ url_for('static', filename='js/app.js') }}"></script>
 
     <script>

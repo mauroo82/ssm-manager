@@ -11,6 +11,7 @@ pyinstaller --onedir --noconsole `
   --collect-all clr_loader `
   --add-data "static/css;static/css" `
   --add-data "static/js;static/js" `
+  --add-data "static/vendor;static/vendor" `
   --add-data "templates;templates" `
   --add-data "image;image" `
   --add-data "icon.ico;." `
