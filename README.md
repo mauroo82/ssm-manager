@@ -85,9 +85,12 @@ Under the hood it runs a local Flask server rendered inside a native window via 
 - Flask server bound to `127.0.0.1` only — never exposed to the network
 - **Protected local API** — a random per-session token is required on every API call and the `Host` header is validated, so other web pages (CSRF, DNS rebinding) and other local users cannot drive the app; the token is never written to the log
 - **No CDN at runtime** — Bootstrap and Bootstrap Icons are bundled locally: no third-party code is loaded into the app window and the UI works offline
+- **Strict input validation** — instance IDs, profiles (must exist in your AWS config), regions, ports, remote hosts and SCP arguments are checked against allow-lists before any command is run
+- **Safe rendering of AWS data** — instance names, tags and other values from AWS are always escaped in the UI, so a crafted tag cannot inject code into the app
 
 ### 🛠️ Usability
 
+- **Prerequisites check** — on startup, the app verifies that the AWS CLI and the Session Manager Plugin are installed; if not, a banner links to the official AWS installation guides, and sessions are blocked with a clear message instead of failing silently
 - **Auto update check** — on startup, the app silently checks GitHub for a newer release; a dismissible banner appears if one is found
 - **Profile & region persistence** — last used settings restored on next launch
 - **Refresh profiles** without restarting the app (supports AWS SSO, role_arn, Leapp)
