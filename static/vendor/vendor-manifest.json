@@ -1,0 +1,23 @@
+{
+  "_comment": "Machine-readable list of vendored front-end libraries (see README.md in this folder). Read by generate_sbom.py. Update together with the files.",
+  "components": [
+    {
+      "name": "bootstrap",
+      "version": "5.3.8",
+      "purl": "pkg:npm/bootstrap@5.3.8",
+      "license": "MIT",
+      "npm_integrity": "sha512-HP1SZDqaLDPwsNiqRqi5NcP0SSXciX2s9E+RyqJIIqGo+vJeN5AJVM98CXmW/Wux0nQ5L7jeWUdplCEf0Ee+tg==",
+      "website": "https://getbootstrap.com/",
+      "path": "bootstrap"
+    },
+    {
+      "name": "bootstrap-icons",
+      "version": "1.13.1",
+      "purl": "pkg:npm/bootstrap-icons@1.13.1",
+      "license": "MIT",
+      "npm_integrity": "sha512-ijombt4v6bv5CLeXvRWKy7CuM3TRTuPEuGaGKvTV5cz65rQSY8RQ2JcHt6b90cBBAC7s8fsf2EkQDldzCoXUjw==",
+      "website": "https://icons.getbootstrap.com/",
+      "path": "bootstrap-icons"
+    }
+  ]
+}

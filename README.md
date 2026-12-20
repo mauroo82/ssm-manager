@@ -133,11 +133,11 @@ Under the hood it runs a local Flask server rendered inside a native window via 
 
 Code-signing certificates (EV, trusted by SmartScreen) cost hundreds of euros per year. To keep SSM Manager **100% free and open-source**, there is no certificate — for now.
 
-Here are **four ways to verify the installer before running it**:
+Here are **five ways to verify the installer before running it**:
 
 #### 1 · Verify the SHA-256 checksum
 
-Every release ships a `checksums.txt` file alongside the installer. Compare the hash:
+Every release ships a `checksums.txt` file alongside the installer (and the SBOM). Compare the hash:
 
 ```powershell
 # PowerShell
@@ -145,19 +145,23 @@ Every release ships a `checksums.txt` file alongside the installer. Compare the 
 # Must match the hash in checksums.txt
 ```
 ```bash
-# bash / WSL
-sha256sum SSM-Manager-vX.Y-setup.exe
+# bash / WSL / Linux / macOS — verifies installer and SBOM at once
+sha256sum -c checksums.txt
 ```
 
-#### 2 · Scan with VirusTotal
+#### 2 · Check the SBOM (Software Bill of Materials)
+
+Since v2.12 every release also ships `sbom.cdx.json`, a [CycloneDX](https://cyclonedx.org/) 1.5 SBOM listing **every component actually bundled in the installer**: Python packages with exact versions and licenses, the Python runtime, both OpenSSL copies, the PyInstaller bootloader and the vendored Bootstrap files (with their npm integrity hash). Import it into OWASP Dependency-Track or any CycloneDX-aware scanner to monitor the release for new vulnerabilities over time.
+
+#### 3 · Scan with VirusTotal
 
 Upload the installer to **[virustotal.com](https://www.virustotal.com)** — it's free, requires no account, and runs the file against 70+ antivirus engines simultaneously. Seeing *"0/70 engines detected this file"* is the best reassurance for a security-conscious sysadmin.
 
-#### 3 · Build from source
+#### 4 · Build from source
 
 The full build takes under 5 minutes. See [Building from Source](#-building-from-source) below — you get a binary you compiled yourself.
 
-#### 4 · Read the source code
+#### 5 · Read the source code
 
 Every line is open and auditable in this repository.
 
@@ -296,38 +300,47 @@ Official reference: [Verify SSM Agent connectivity](https://docs.aws.amazon.com/
 > [!NOTE]
 > Don't want to trust a pre-built binary? Build it yourself in under 5 minutes — you get a binary you compiled from code you can read.
 
-**Prerequisites:** Python 3.12 or 3.13 (the pinned PyInstaller version does not support 3.14+ yet), [Inno Setup 6](https://jrsoftware.org/isdl.php)
+**Prerequisites:** [Python 3.14](https://www.python.org/downloads/windows/) (`py -3.14` must work), [Inno Setup 6](https://jrsoftware.org/isdl.php)
+
+Two virtual environments are used on purpose:
+
+| Venv | Contents | Used for |
+|---|---|---|
+| `.venv-build` | **only** `requirements.txt` | `build.ps1` (always, whatever venv is active) |
+| `.venv` | `requirements.txt` + `requirements-dev.txt` | running the app from source and the tests |
+
+PyInstaller bundles optional packages it finds in the build environment, so development tools must never be installed in `.venv-build`. `build.ps1` verifies this (`check_build_env.py`) and refuses to build from a polluted or outdated environment.
 
 ```powershell
 # 1. Clone the repo
 git clone https://github.com/mauroo82/ssm-manager.git
 cd ssm-manager
 
-# 2. Create and activate a virtual environment
-python -m venv .venv
-.venv\Scripts\activate
+# 2. Clean build venv (only runtime dependencies)
+py -3.14 -m venv .venv-build
+.venv-build\Scripts\python.exe -m pip install -r requirements.txt
 
-# 3. Install dependencies
-pip install -r requirements.txt
+# 3. (Optional) Dev venv for running from source and the tests
+py -3.14 -m venv .venv
+.venv\Scripts\python.exe -m pip install -r requirements.txt -r requirements-dev.txt
+.venv\Scripts\python.exe -m unittest discover -s tests -t .
 
-# 4. (Optional) Run the automated tests
-python -m unittest discover -s tests -t .
-
-# 5. Build exe + installer (also generates checksums.txt automatically)
+# 4. Build exe + installer (also generates the SBOM and checksums.txt)
 .\build.ps1
 ```
 
-`requirements-dev.txt` contains extra tools used only during development (e.g. icon generation); they are not needed to build and are not bundled in the exe.
-
 The script:
-1. Cleans `build/`, `dist/`, `installer/`
-2. Runs **PyInstaller** → `dist\SSM Manager\`
-3. Runs **Inno Setup** → `installer\SSM-Manager-vX.Y-setup.exe`
-4. Generates `installer\checksums.txt` with the SHA-256 hash
+1. Checks the build environment (`.venv-build`: Python 3.14+, only `requirements.txt`, exact pinned versions)
+2. Cleans `build/`, `dist/`, `installer/`
+3. Runs **PyInstaller** → `dist\SSM Manager\`
+4. Runs **Inno Setup** → `installer\SSM-Manager-vX.Y-setup.exe`
+5. Runs `generate_sbom.py` → `installer\sbom.cdx.json` (CycloneDX SBOM of what PyInstaller actually bundled) and checks every component against [OSV.dev](https://osv.dev) — **the build stops if a known vulnerability is found**
+6. Generates `installer\checksums.txt` with the SHA-256 of the installer and the SBOM
 
 > [!IMPORTANT]
 > The build requires `--collect-all pythonnet` and `--collect-all clr_loader` flags.
-> Without these, pywebview crashes at startup on Windows. Both flags are already set in `build.ps1`.
+> Without these, pywebview crashes at startup on Windows. Both flags are already set in `build.ps1`,
+> together with `--exclude-module pythonnet._pyinstaller` (pythonnet's own build-time hook, which would otherwise pull PyInstaller itself into the exe).
 
 ---
 
