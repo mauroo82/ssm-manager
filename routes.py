@@ -37,6 +37,11 @@ from validators import (
     validate_remote_host,
     validate_remote_user,
 )
+from dependencies import (
+    MissingDependencyError,
+    check_dependencies,
+    require_session_tools,
+)
 
 
 # Create preferences handler instance
@@ -60,6 +65,36 @@ def handle_validation_error(error: ValidationError):
     """
     logging.warning(f"Rejected request to {request.path}: {error}")
     return jsonify({'error': str(error)}), 400
+
+
+@app.errorhandler(MissingDependencyError)
+def handle_missing_dependency(error: MissingDependencyError):
+    """Turn a missing AWS CLI / Session Manager Plugin into HTTP 424.
+
+    424 (Failed Dependency) tells the UI that the request was fine but a
+    required local tool is absent, so no process was started.
+
+    Args:
+        error: The error raised by dependencies.require_session_tools().
+
+    Returns:
+        A ``(json, 424)`` Flask response with a user-facing message.
+    """
+    logging.warning(f"Session not started for {request.path}: {error}")
+    return jsonify({'error': str(error)}), 424
+
+
+@app.route('/api/dependencies')
+def get_dependencies():
+    """Report whether the AWS CLI and Session Manager Plugin are installed.
+
+    Called by the UI at startup to show a banner with links to the official
+    AWS installation guides when a tool is missing.
+
+    Returns:
+        JSON from dependencies.check_dependencies(): ``all_ok`` and ``tools``.
+    """
+    return jsonify(check_dependencies(include_versions=True))
 
 
 def _json_body() -> dict:
@@ -215,6 +250,8 @@ def get_instances():
 def start_ssh(instance_id):
     # All three values end up in a cmd.exe command line: validate them first.
     instance_id, profile, region = _validate_session_target(instance_id, _json_body())
+    # Refuse early (HTTP 424) if aws / session-manager-plugin are missing.
+    require_session_tools()
     try:
         # Crea un ID univoco per la connessione
         connection_id = f"ssh_{instance_id}_{int(time.time())}"
@@ -286,6 +323,8 @@ def start_rdp(instance_id):
     """Start an RDP session with improved monitoring"""
     # All three values end up in a PowerShell command line: validate them first.
     instance_id, profile, region = _validate_session_target(instance_id, _json_body())
+    # Refuse early (HTTP 424) if aws / session-manager-plugin are missing.
+    require_session_tools()
     try:
         # Generate connection ID
         connection_id = f"rdp_{instance_id}_{int(time.time())}"
@@ -497,6 +536,8 @@ def start_custom_port(instance_id):
     remote_host = (
         validate_remote_host(data.get('remote_host')) if mode == 'other' else None
     )
+    # Refuse early (HTTP 424) if aws / session-manager-plugin are missing.
+    require_session_tools()
     try:
         # Generate connection ID based on mode
         connection_id = f"port_{mode}_{instance_id}_{int(time.time())}"
@@ -880,6 +921,8 @@ def start_transfer(instance_id: str):
     # Key is optional (ssh-agent / ~/.ssh); when given it must be a real file.
     raw_key = (data.get('key_path') or '').strip()
     key_path = validate_local_file(raw_key, "SSH key") if raw_key else ''
+    # The SSH tunnel is an SSM port-forward: needs aws + session-manager-plugin.
+    require_session_tools()
     try:
         transfer_id = f"transfer_{instance_id}_{int(time.time())}"
         filename = os.path.basename(

@@ -179,6 +179,9 @@ class RouteValidationTests(unittest.TestCase):
             mock.patch.object(routes.psutil, "process_iter", return_value=[]),
             mock.patch.object(routes.time, "sleep"),
             mock.patch.object(routes, "find_free_port", return_value=60042),
+            # Independent of what is installed on the test machine
+            # (the missing-tool guard is covered by test_dependencies.py).
+            mock.patch.object(routes, "require_session_tools"),
         ]
         self.mocks = [p.start() for p in patches]
         self.popen = self.mocks[1]

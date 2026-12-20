@@ -105,6 +105,9 @@ const app = {
             this.cacheElements();
             this.initializeComponents();
             this.setupEventListeners();
+            // Started before anything that could fail on a fresh PC (e.g. no
+            // AWS profiles yet), so the missing-software banner always shows.
+            this.checkDependencies(); // Non-blocking AWS CLI / SSM plugin check
             await this.loadProfilesAndRegions();
             this.startConnectionMonitoring();
             this.checkForUpdate();   // Non-blocking update check in background
@@ -720,6 +723,54 @@ const app = {
         }
     },
 
+    /**
+     * Checks that the AWS CLI and the Session Manager Plugin are installed and,
+     * if any is missing, shows a persistent red banner at the top of the page
+     * with a link to the official AWS installation guide for each one.
+     *
+     * Profiles, Connect and the instance list work without these tools (they
+     * use boto3), but every session (SSH, RDP, Port, File) needs both, so the
+     * user must be told up front instead of seeing sessions silently fail.
+     * Runs in background; a network/backend error simply shows no banner.
+     */
+    async checkDependencies() {
+        try {
+            const response = await fetch('/api/dependencies');
+            if (!response.ok) return;
+            const data = await response.json();
+            if (data.all_ok) return;
+
+            const missing = (data.tools || []).filter(t => !t.found);
+            const items = missing.map(t => `
+                <li>
+                    <strong>${escapeHtml(t.name)}</strong> —
+                    <a href="${escapeHtml(t.install_url)}" target="_blank" class="alert-link">
+                        official AWS installation guide
+                    </a>
+                </li>`).join('');
+
+            const banner = document.createElement('div');
+            banner.id = 'dependencyBanner';
+            banner.className = 'alert alert-danger mb-0 rounded-0 py-2';
+            banner.setAttribute('role', 'alert');
+            banner.innerHTML = `
+                <div class="d-flex align-items-start gap-2">
+                    <i class="bi bi-exclamation-triangle-fill fs-5"></i>
+                    <div>
+                        <strong>Missing required software.</strong>
+                        SSH, RDP, port forwarding and file transfer will not work until you install:
+                        <ul class="mb-1 mt-1">${items}</ul>
+                        <small>After installing, <strong>close and reopen SSM Manager</strong>
+                        so it can find the new tools.</small>
+                    </div>
+                </div>`;
+            // Insert at the very top so it is visible above the header.
+            document.body.insertBefore(banner, document.body.firstChild);
+        } catch (err) {
+            console.warn('Dependency check failed:', err);
+        }
+    },
+
     showError(message) {
         this.showToast(message, 'danger');
     },
@@ -796,7 +847,11 @@ const app = {
                 })
             });
     
-            if (!response.ok) throw new Error('Failed to start SSH session');
+            // Show the backend reason (invalid input, missing AWS CLI/plugin...).
+            if (!response.ok) {
+                const errData = await response.json().catch(() => ({}));
+                throw new Error(errData.error || 'Failed to start SSH session');
+            }
             
             const result = await response.json();
             
@@ -831,7 +886,11 @@ const app = {
                 })
             });
     
-            if (!response.ok) throw new Error('Failed to start RDP session');
+            // Show the backend reason (invalid input, missing AWS CLI/plugin...).
+            if (!response.ok) {
+                const errData = await response.json().catch(() => ({}));
+                throw new Error(errData.error || 'Failed to start RDP session');
+            }
             
             const result = await response.json();
             

@@ -55,6 +55,19 @@ document.addEventListener('DOMContentLoaded', async () => {
     window.fetch = async () => ({ ok: true, json: async () => ({ password: ALL }) });
     await app.decryptWindowsPassword('i-0123456789abcdef0');
 
+    // Missing-dependency banner: one tool missing (with payloads in the data),
+    // one present. Exactly one install link must be rendered.
+    window.fetch = async () => ({ ok: true, json: async () => ({
+      all_ok: false,
+      tools: [
+        { name: 'AWS CLI' + HTML, found: false, install_url: 'https://docs.aws.amazon.com/' + ATTR },
+        { name: 'Plugin', found: true, install_url: 'https://docs.aws.amazon.com/ok' },
+      ] }) });
+    await app.checkDependencies();
+    const banner = document.getElementById('dependencyBanner');
+    if (!banner) calls.push('ERROR:no dependency banner');
+    else if (banner.querySelectorAll('a').length !== 1) calls.push('ERROR:banner links');
+
     // Simulate the user clicking every button that has an inline handler.
     document.querySelectorAll('[onclick], #winPasswordCopyBtn').forEach(b => b.click());
   } catch (e) {
