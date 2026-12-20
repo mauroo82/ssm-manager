@@ -1,5 +1,36 @@
 // Main application module
 //app.js
+
+/**
+ * Per-session API token, rendered by the backend into
+ * <meta name="ssm-api-token"> (see security.py). The backend rejects any
+ * /api/* request that does not carry it, so other web pages and local
+ * processes cannot drive the API.
+ * @type {string}
+ */
+const SSM_API_TOKEN =
+    document.querySelector('meta[name="ssm-api-token"]')?.content || '';
+
+/**
+ * Wraps window.fetch once so that every same-origin API call (URL string
+ * starting with "/api/") automatically sends the X-SSM-Token header.
+ * Doing it centrally means no individual fetch call can forget the token,
+ * including the inline script in index.html (loaded after this file).
+ * Non-API URLs and Request objects are passed through untouched.
+ */
+(() => {
+    const nativeFetch = window.fetch.bind(window);
+    window.fetch = (input, init = {}) => {
+        if (typeof input === 'string' && input.startsWith('/api/')) {
+            // Merge with any caller-supplied headers (e.g. Content-Type).
+            const headers = new Headers(init.headers || {});
+            headers.set('X-SSM-Token', SSM_API_TOKEN);
+            init = { ...init, headers };
+        }
+        return nativeFetch(input, init);
+    };
+})();
+
 const app = {
     // State
     isConnected: false,
