@@ -63,7 +63,7 @@ if ($LASTEXITCODE -ne 0) {
     exit 1
 }
 
-$exeName = "SSM-Manager-v2.12-setup.exe"
+$exeName = "SSM-Manager-v2.13-setup.exe"
 $exePath = "installer\$exeName"
 $sbomName = "sbom.cdx.json"
 $sbomPath = "installer\$sbomName"
@@ -96,4 +96,4 @@ Write-Host "Checksums written to installer\checksums.txt" -ForegroundColor Cyan
 Write-Host "SHA-256 installer: $hash" -ForegroundColor Cyan
 Write-Host "SHA-256 SBOM:      $sbomHash" -ForegroundColor Cyan
 
-Write-Host "Done! Installer ready in: installer\SSM-Manager-v2.12-setup.exe" -ForegroundColor Green
+Write-Host "Done! Installer ready in: installer\SSM-Manager-v2.13-setup.exe" -ForegroundColor Green
