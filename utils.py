@@ -32,27 +32,11 @@ def kill_process_tree(pid):
         logger.error(f"Error killing process tree: {str(e)}")
         return False
 
-def check_aws_dependencies():
-    """Check if required AWS CLI and plugins are installed"""
-    try:
-        # Check AWS CLI
-        subprocess.check_output(
-            ["aws", "--version"], 
-            stderr=subprocess.STDOUT,
-            creationflags=subprocess.CREATE_NO_WINDOW
-        )
-        
-        # Check SSM plugin
-        subprocess.check_output(
-            ["aws", "ssm", "start-session", "--version"],
-            stderr=subprocess.STDOUT,
-            creationflags=subprocess.CREATE_NO_WINDOW
-        )
-        
-        return True
-    except (subprocess.CalledProcessError, FileNotFoundError) as e:
-        logger.error(f"AWS dependencies check failed: {str(e)}")
-        return False
+# NOTE: check_aws_dependencies() was removed. It was never called, and its
+# plugin check ("aws ssm start-session --version") only printed the AWS CLI
+# version, so a missing Session Manager Plugin went undetected. The working
+# implementation lives in dependencies.py (used at startup and before every
+# session).
 
 def monitor_connections(connections):
     """Monitor active connections and remove dead ones"""

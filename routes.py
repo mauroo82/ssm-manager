@@ -20,10 +20,123 @@ from preferences_handler import PreferencesHandler
 import threading
 import psutil
 import webview
+from validators import (
+    LOG_LEVELS,
+    PORT_MODES,
+    TRANSFER_DIRECTIONS,
+    ValidationError,
+    sanitize_preferences_update,
+    validate_choice,
+    validate_instance_id,
+    validate_local_dir,
+    validate_local_file,
+    validate_path_argument,
+    validate_port,
+    validate_profile,
+    validate_region,
+    validate_remote_host,
+    validate_remote_user,
+)
+from dependencies import (
+    MissingDependencyError,
+    check_dependencies,
+    require_session_tools,
+)
 
 
 # Create preferences handler instance
 preferences_handler = PreferencesHandler()
+
+
+@app.errorhandler(ValidationError)
+def handle_validation_error(error: ValidationError):
+    """Turn any ValidationError raised by a route into an HTTP 400 response.
+
+    Validation runs at the top of each route, before its try/except block, so
+    malformed input never reaches a subprocess and is reported to the UI with
+    a clear message instead of a generic 500. The message never contains the
+    rejected value (see validators.ValidationError).
+
+    Args:
+        error: The validation error raised by a validator.
+
+    Returns:
+        A ``(json, 400)`` Flask response.
+    """
+    logging.warning(f"Rejected request to {request.path}: {error}")
+    return jsonify({'error': str(error)}), 400
+
+
+@app.errorhandler(MissingDependencyError)
+def handle_missing_dependency(error: MissingDependencyError):
+    """Turn a missing AWS CLI / Session Manager Plugin into HTTP 424.
+
+    424 (Failed Dependency) tells the UI that the request was fine but a
+    required local tool is absent, so no process was started.
+
+    Args:
+        error: The error raised by dependencies.require_session_tools().
+
+    Returns:
+        A ``(json, 424)`` Flask response with a user-facing message.
+    """
+    logging.warning(f"Session not started for {request.path}: {error}")
+    return jsonify({'error': str(error)}), 424
+
+
+@app.route('/api/dependencies')
+def get_dependencies():
+    """Report whether the AWS CLI and Session Manager Plugin are installed.
+
+    Called by the UI at startup to show a banner with links to the official
+    AWS installation guides when a tool is missing.
+
+    Returns:
+        JSON from dependencies.check_dependencies(): ``all_ok`` and ``tools``.
+    """
+    return jsonify(check_dependencies(include_versions=True))
+
+
+def _json_body() -> dict:
+    """Return the request JSON body as a dict, or raise ValidationError.
+
+    ``silent=True`` avoids Flask raising its own 400/415 HTML errors when the
+    body is missing or not JSON; a non-object body is refused explicitly.
+
+    Returns:
+        The parsed JSON object.
+
+    Raises:
+        ValidationError: If the body is missing or not a JSON object.
+    """
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        raise ValidationError("Invalid request body")
+    return data
+
+
+def _validate_session_target(instance_id: str, data: dict) -> tuple:
+    """Validate the instance ID, profile and region shared by all session routes.
+
+    These three values are interpolated into the ``aws ssm start-session``
+    command line, so each one must pass its allow-list check.
+
+    Args:
+        instance_id: Instance ID taken from the URL path.
+        data: Parsed JSON body containing 'profile' and 'region'.
+
+    Returns:
+        Tuple ``(instance_id, profile, region)`` of validated values.
+
+    Raises:
+        ValidationError: If any of the three values is invalid.
+    """
+    return (
+        validate_instance_id(instance_id),
+        # Profile must also exist in the local AWS config (not just be well-formed).
+        validate_profile(data.get('profile'), aws_manager.get_profiles()),
+        validate_region(data.get('region')),
+    )
 
 active_connections = []
 
@@ -100,12 +213,11 @@ def get_regions():
 
 @app.route('/api/connect', methods=['POST'])
 def connect():
+    # Validate before creating any boto3 session (HTTP 400 on bad input).
+    data = _json_body()
+    profile = validate_profile(data.get('profile'), aws_manager.get_profiles())
+    region = validate_region(data.get('region'))
     try:
-        data = request.json
-        profile = data.get('profile')
-        region = data.get('region')
-        if not profile or not region:
-            return jsonify({'error': 'Profile and region are required'}), 400
         aws_manager.set_profile_and_region(profile, region)
         # Try to list instances immediately to verify connection
         instances = aws_manager.list_ssm_instances()
@@ -136,11 +248,11 @@ def get_instances():
 
 @app.route('/api/ssh/<instance_id>', methods=['POST'])
 def start_ssh(instance_id):
+    # All three values end up in a cmd.exe command line: validate them first.
+    instance_id, profile, region = _validate_session_target(instance_id, _json_body())
+    # Refuse early (HTTP 424) if aws / session-manager-plugin are missing.
+    require_session_tools()
     try:
-        data = request.json
-        profile = data.get('profile')
-        region = data.get('region')
-        
         # Crea un ID univoco per la connessione
         connection_id = f"ssh_{instance_id}_{int(time.time())}"
         
@@ -209,11 +321,11 @@ def start_ssh(instance_id):
 @app.route('/api/rdp/<instance_id>', methods=['POST'])
 def start_rdp(instance_id):
     """Start an RDP session with improved monitoring"""
+    # All three values end up in a PowerShell command line: validate them first.
+    instance_id, profile, region = _validate_session_target(instance_id, _json_body())
+    # Refuse early (HTTP 424) if aws / session-manager-plugin are missing.
+    require_session_tools()
     try:
-        data = request.json
-        profile = data.get('profile')
-        region = data.get('region')
-        
         # Generate connection ID
         connection_id = f"rdp_{instance_id}_{int(time.time())}"
         
@@ -304,6 +416,7 @@ def start_rdp(instance_id):
 @app.route('/api/instance-details/<instance_id>')
 def get_instance_details(instance_id):
     """Get detailed information about a specific EC2 instance"""
+    instance_id = validate_instance_id(instance_id)
     try:
         logging.info(f"Get instance details: {instance_id}")
         details = aws_manager.get_instance_details(instance_id)
@@ -330,8 +443,11 @@ def get_windows_password(instance_id: str):
     Returns:
         JSON with 'password' (str) on success, or 'error' (str) on failure.
     """
+    instance_id = validate_instance_id(instance_id)
     try:
-        body = request.get_json(force=True) or {}
+        # get_json() without force=True: only application/json bodies are
+        # accepted (force=True also parsed text/plain, i.e. cross-site forms).
+        body = request.get_json(silent=True) or {}
         pem_text = (body.get('private_key') or '').strip()
         if not pem_text:
             return jsonify({'error': 'private_key is required'}), 400
@@ -380,8 +496,12 @@ def get_preferences():
 @app.route('/api/preferences', methods=['POST'])
 def update_preferences():
     """Update preferences"""
+    # Only known keys with valid values are accepted (port range, log level...).
+    new_preferences = sanitize_preferences_update(
+        _json_body(),
+        default_log_format=preferences_handler.DEFAULT_PREFERENCES['logging']['format'],
+    )
     try:
-        new_preferences = request.json
         if preferences_handler.update_preferences(new_preferences):
             return jsonify({'status': 'success'})
         return jsonify({'error': 'Failed to update preferences'}), 500
@@ -407,14 +527,18 @@ def refresh_data():
 @app.route('/api/custom-port/<instance_id>', methods=['POST'])
 def start_custom_port(instance_id):
     """Start custom port forwarding with support for both local and remote host modes"""
+    # Every value below is interpolated into a PowerShell command line.
+    data = _json_body()
+    instance_id, profile, region = _validate_session_target(instance_id, data)
+    mode = validate_choice(data.get('mode', 'local'), PORT_MODES, "Mode")
+    remote_port = validate_port(data.get('remote_port'), "Remote port")
+    # Remote host is only used (and therefore only required) in 'other' mode.
+    remote_host = (
+        validate_remote_host(data.get('remote_host')) if mode == 'other' else None
+    )
+    # Refuse early (HTTP 424) if aws / session-manager-plugin are missing.
+    require_session_tools()
     try:
-        data = request.json
-        profile = data.get('profile')
-        region = data.get('region')
-        mode = data.get('mode', 'local')  # Default to local mode
-        remote_port = data.get('remote_port')
-        remote_host = data.get('remote_host')  # Will be None for local mode
-        
         # Generate connection ID based on mode
         connection_id = f"port_{mode}_{instance_id}_{int(time.time())}"
         
@@ -615,10 +739,13 @@ def terminate_connection(connection_id):
 @app.route('/api/set-log-level', methods=['POST'])
 def set_log_level():
     """Set the application logging level"""
+    # Allow-list: getattr(logging, <anything>) would otherwise accept any
+    # attribute name of the logging module.
+    log_level = validate_choice(
+        str(_json_body().get('logLevel', 'INFO')).upper(), LOG_LEVELS, "Log level"
+    )
     try:
-        data = request.get_json()
-        log_level = data.get('logLevel', 'INFO')
-        
+
         # Convert string level to logging constant
         numeric_level = getattr(logging, log_level.upper())
         
@@ -774,19 +901,29 @@ def start_transfer(instance_id: str):
     Returns:
         JSON with 'transfer_id' on success.
     """
+    # --- Validate everything before starting the tunnel or scp ---
+    data = _json_body()
+    instance_id, profile, region = _validate_session_target(instance_id, data)
+    direction = validate_choice(
+        (data.get('direction') or '').strip(), TRANSFER_DIRECTIONS, "Direction"
+    )
+    remote_user = validate_remote_user((data.get('remote_user') or 'ec2-user').strip())
+    remote_path = validate_path_argument(
+        (data.get('remote_path') or '').strip(), "Remote path"
+    )
+    # Local side: upload needs an existing file, download an existing folder.
+    raw_local = (data.get('local_path') or '').strip()
+    local_path = (
+        validate_local_file(raw_local, "Local file")
+        if direction == 'upload'
+        else validate_local_dir(raw_local, "Local destination folder")
+    )
+    # Key is optional (ssh-agent / ~/.ssh); when given it must be a real file.
+    raw_key = (data.get('key_path') or '').strip()
+    key_path = validate_local_file(raw_key, "SSH key") if raw_key else ''
+    # The SSH tunnel is an SSM port-forward: needs aws + session-manager-plugin.
+    require_session_tools()
     try:
-        data = request.json
-        direction   = (data.get('direction') or '').strip()
-        remote_user = (data.get('remote_user') or 'ec2-user').strip()
-        key_path    = (data.get('key_path') or '').strip()
-        local_path  = (data.get('local_path') or '').strip()
-        remote_path = (data.get('remote_path') or '').strip()
-        profile     = data.get('profile')
-        region      = data.get('region')
-
-        if not direction or not remote_user or not local_path or not remote_path:
-            return jsonify({'error': 'Missing required fields'}), 400
-
         transfer_id = f"transfer_{instance_id}_{int(time.time())}"
         filename = os.path.basename(
             local_path if direction == 'upload' else remote_path
@@ -868,6 +1005,10 @@ def start_transfer(instance_id: str):
                 ]
                 if key_path:
                     scp_cmd += ['-i', key_path]
+
+                # '--' ends option parsing: nothing after it can be read as an
+                # scp option (defence in depth on top of the validators).
+                scp_cmd.append('--')
 
                 if direction == 'upload':
                     scp_cmd += [local_path, f'{remote_user}@127.0.0.1:{remote_path}']
