@@ -1383,7 +1383,11 @@ const app = {
                 body: JSON.stringify(newPreferences)
             });
 
-            if (!response.ok) throw new Error('Failed to save preferences');
+            // Surface the backend validation message (HTTP 400) if any.
+            if (!response.ok) {
+                const errData = await response.json().catch(() => ({}));
+                throw new Error(errData.error || 'Failed to save preferences');
+            }
 
             // Apply modes immediately and persist local copy
             this.preferences = newPreferences;
@@ -1397,7 +1401,7 @@ const app = {
 
         } catch (error) {
             console.error('Error saving preferences:', error);
-            this.showError('Failed to save preferences');
+            this.showError('Failed to save preferences: ' + error.message);
         }
     };
 
@@ -1495,7 +1499,12 @@ const app = {
                 body: JSON.stringify(requestData)
             });
     
-            if (!response.ok) throw new Error('Failed to start port forwarding');
+            // On HTTP 400 the backend explains which field is invalid
+            // (e.g. "Invalid remote host"): show that instead of a generic error.
+            if (!response.ok) {
+                const errData = await response.json().catch(() => ({}));
+                throw new Error(errData.error || 'Failed to start port forwarding');
+            }
             const result = await response.json();
             
             if (result.status === 'success') {
