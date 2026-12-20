@@ -30,3 +30,7 @@ tar -xzf bootstrap-<version>.tgz && tar -xzf bootstrap-icons-<version>.tgz
 ```
 
 `build.ps1` bundles this folder via `--add-data "static/vendor;static/vendor"`.
+
+`vendor-manifest.json` is the machine-readable version of the table above:
+`generate_sbom.py` reads it to list these libraries (with their npm integrity
+hash) in the release SBOM. **Update it together with the files.**
