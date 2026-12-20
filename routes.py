@@ -206,79 +206,6 @@ def start_ssh(instance_id):
 
 
 
-@app.route('/api/remote-host-port/<instance_id>', methods=['POST'])
-def start_remote_host_port(instance_id):
-    """Start port forwarding to remote host with improved monitoring"""
-    try:
-        data = request.json
-        profile = data.get('profile')
-        region = data.get('region')
-        remote_host = data.get('remote_host')
-        remote_port = data.get('remote_port')
-        
-        # Generate connection ID
-        connection_id = f"remote_port_{instance_id}_{int(time.time())}"
-        
-        # Get free port
-        local_port = find_free_port()
-        if local_port is None:
-            logging.error("Could not find available port for port forwarding")
-            return jsonify({'error': 'No available ports'}), 503
-            
-        logging.info(f"Starting remote host port forwarding - Instance: {instance_id}, Host: {remote_host}, Remote Port: {remote_port}")
-        
-        # Create AWS command for remote host port forwarding
-        aws_command = f'aws ssm start-session --region {region} --target {instance_id} --document-name AWS-StartPortForwardingSessionToRemoteHost --parameters host="{remote_host}",portNumber="{remote_port}",localPortNumber="{local_port}" --profile {profile}'
-        
-        startupinfo = subprocess.STARTUPINFO()
-        startupinfo.dwFlags |= subprocess.STARTF_USESHOWWINDOW
-        startupinfo.wShowWindow = subprocess.SW_HIDE
-        
-        # Start port forwarding process
-        process = subprocess.Popen(
-            ["powershell", "-Command", aws_command],
-            startupinfo=startupinfo,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE
-        )
-        
-        # Find PowerShell process PID (reuse existing function)
-        ps_pid = find_powershell_pid()
-            
-        # Add to active connections
-        connection = {
-            'connection_id': connection_id,
-            'instance_id': instance_id,
-            'type': 'Remote Host Port',
-            'local_port': local_port,
-            'remote_port': remote_port,
-            'remote_host': remote_host,
-            'process': process,
-            'pid': ps_pid
-        }
-        active_connections.append(connection)
-        
-        # Monitor process (reuse existing monitoring logic)
-        monitor_thread = threading.Thread(
-            target=monitor_process, 
-            args=(connection_id, ps_pid),
-            daemon=True
-        )
-        monitor_thread.start()
-        
-        logging.info(f"Remote host port forwarding started - Instance: {instance_id}, Host: {remote_host}, Port: {remote_port}")
-        return jsonify({
-            "status": "success",
-            "connection_id": connection_id,
-            "local_port": local_port,
-            "remote_port": remote_port,
-            "remote_host": remote_host
-        })
-        
-    except Exception as e:
-        logging.error(f"Error starting remote host port forwarding: {str(e)}")
-        return jsonify({"error": str(e)}), 500
-    
 @app.route('/api/rdp/<instance_id>', methods=['POST'])
 def start_rdp(instance_id):
     """Start an RDP session with improved monitoring"""
@@ -648,25 +575,6 @@ def get_active_connections():
         
 
 
-def monitor_process(connection_id, pid):
-    """Monitor a specific process and update connection status"""
-    try:
-        process = psutil.Process(pid)
-        while process.is_running():
-            try:
-                # Verifica che il processo sia ancora un cmd.exe
-                if process.name().lower() != 'cmd.exe':
-                    break
-                time.sleep(1)
-            except (psutil.NoSuchProcess, psutil.AccessDenied):
-                break
-    except (psutil.NoSuchProcess, psutil.AccessDenied):
-        pass
-    finally:
-        # Rimuovi la connessione quando il processo termina
-        global active_connections
-        active_connections[:] = [c for c in active_connections if c['connection_id'] != connection_id]
-        
 @app.route('/api/terminate-connection/<connection_id>', methods=['POST'])
 def terminate_connection(connection_id):
     """Terminate a connection"""

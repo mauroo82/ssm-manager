@@ -1,0 +1,7 @@
+# Development-only dependencies — NOT bundled in the distributed .exe.
+# Install with: pip install -r requirements.txt -r requirements-dev.txt
+# Used by the local icon-generation script (generate_icon.py, not tracked in git)
+# to render icon.ico from a vector source.
+# pillow < 13.0.0 has multiple CRITICAL CVEs (e.g. CVE-2026-112393, CVE-2026-112398).
+pillow==13.0.0
+pymupdf==1.27.2.2

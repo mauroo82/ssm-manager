@@ -1,5 +1,5 @@
 #define MyAppName "SSM Manager"
-#define MyAppVersion "2.1"
+#define MyAppVersion "2.11"
 #define MyAppPublisher "Mauro Arduini"
 #define MyAppURL "https://github.com/mauroo82/ssm-manager"
 #define MyAppExeName "SSM Manager.exe"

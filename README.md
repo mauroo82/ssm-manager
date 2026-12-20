@@ -83,6 +83,8 @@ Under the hood it runs a local Flask server rendered inside a native window via 
 
 - **Windows Administrator password decryption** — in the Info modal on Windows instances, paste your PEM private key to decrypt the Administrator password via RSA PKCS1v15; decryption is local, the key never leaves your machine
 - Flask server bound to `127.0.0.1` only — never exposed to the network
+- **Protected local API** — a random per-session token is required on every API call and the `Host` header is validated, so other web pages (CSRF, DNS rebinding) and other local users cannot drive the app; the token is never written to the log
+- **No CDN at runtime** — Bootstrap and Bootstrap Icons are bundled locally: no third-party code is loaded into the app window and the UI works offline
 
 ### 🛠️ Usability
 
@@ -291,7 +293,7 @@ Official reference: [Verify SSM Agent connectivity](https://docs.aws.amazon.com/
 > [!NOTE]
 > Don't want to trust a pre-built binary? Build it yourself in under 5 minutes — you get a binary you compiled from code you can read.
 
-**Prerequisites:** Python 3.12+, [Inno Setup 6](https://jrsoftware.org/isdl.php)
+**Prerequisites:** Python 3.12 or 3.13 (the pinned PyInstaller version does not support 3.14+ yet), [Inno Setup 6](https://jrsoftware.org/isdl.php)
 
 ```powershell
 # 1. Clone the repo
@@ -305,9 +307,14 @@ python -m venv .venv
 # 3. Install dependencies
 pip install -r requirements.txt
 
-# 4. Build exe + installer (also generates checksums.txt automatically)
+# 4. (Optional) Run the automated tests
+python -m unittest discover -s tests -t .
+
+# 5. Build exe + installer (also generates checksums.txt automatically)
 .\build.ps1
 ```
+
+`requirements-dev.txt` contains extra tools used only during development (e.g. icon generation); they are not needed to build and are not bundled in the exe.
 
 The script:
 1. Cleans `build/`, `dist/`, `installer/`

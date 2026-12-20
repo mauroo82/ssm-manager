@@ -4,9 +4,15 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <!-- Per-session API token, injected by security.py; read by app.js and sent
+         as the X-SSM-Token header on every /api/* request. -->
+    <meta name="ssm-api-token" content="{{ ssm_api_token }}">
     <title>SSM Manager</title>
-    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.8/dist/css/bootstrap.min.css" rel="stylesheet">
-    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.13.1/font/bootstrap-icons.css" rel="stylesheet">
+    <!-- Bootstrap + Bootstrap Icons are vendored locally (static/vendor/, see the
+         README there) instead of loaded from a CDN: a compromised CDN would run
+         code inside the app window, and the UI must render without internet. -->
+    <link href="{{ url_for('static', filename='vendor/bootstrap/css/bootstrap.min.css') }}" rel="stylesheet">
+    <link href="{{ url_for('static', filename='vendor/bootstrap-icons/bootstrap-icons.min.css') }}" rel="stylesheet">
     <style>
         .instance-card {
             transition: all 0.3s ease;
@@ -229,27 +235,6 @@
         </div>
     </div>
 
-
-    <!-- Detail Instance -->
-    <div class="modal fade" id="instanceDetailsModal" tabindex="-1" aria-labelledby="instanceDetailsModalLabel"
-        aria-hidden="true">
-        <div class="modal-dialog modal-lg">
-            <div class="modal-content">
-                <div class="modal-header">
-                    <h5 class="modal-title" id="instanceDetailsModalLabel">Instance Details</h5>
-                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
-                </div>
-                <div class="modal-body">
-                    <div id="instanceDetailsContent">
-                        <!-- Content will be dynamically inserted here -->
-                    </div>
-                </div>
-                <div class="modal-footer">
-                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Close</button>
-                </div>
-            </div>
-        </div>
-    </div>
 
     <!-- About Modal -->
     <div class="modal fade" id="aboutModal" tabindex="-1" aria-labelledby="aboutModalLabel" aria-hidden="true">
@@ -528,7 +513,7 @@
         </div>
     </div>
     <!-- Scripts -->
-    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.8/dist/js/bootstrap.bundle.min.js"></script>
+    <script src="{{ url_for('static', filename='vendor/bootstrap/js/bootstrap.bundle.min.js') }}"></script>
     <script src="{{ url_for('static', filename='js/app.js') }}"></script>
 
     <script>
@@ -574,13 +559,16 @@
                         profileSelect.appendChild(option);
                     });
 
-                    // Show success message
-                    showToast('Profiles refreshed successfully', 'success');
+                    // Show success message. showToast lives on the app object
+                    // (app.js); there is no global showToast function.
+                    app.showToast('Profiles refreshed successfully', 'success');
                 } else {
-                    showToast('Failed to refresh profiles: ' + data.message, 'error');
+                    // 'danger' is the Bootstrap colour class used for errors
+                    // (bg-danger); 'error' would produce no styling.
+                    app.showToast('Failed to refresh profiles: ' + data.message, 'danger');
                 }
             } catch (error) {
-                showToast('Error refreshing profiles: ' + error, 'error');
+                app.showToast('Error refreshing profiles: ' + error, 'danger');
             }
         });
 
