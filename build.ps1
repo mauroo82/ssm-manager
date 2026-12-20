@@ -34,13 +34,36 @@ if ($LASTEXITCODE -ne 0) {
     exit 1
 }
 
-# Generate SHA-256 checksum for the installer
 $exeName = "SSM-Manager-v2.12-setup.exe"
 $exePath = "installer\$exeName"
-$hash    = (Get-FileHash $exePath -Algorithm SHA256).Hash.ToLower()
-$checksumLine = "$hash  $exeName"
-Set-Content "installer\checksums.txt" $checksumLine -Encoding utf8
-Write-Host "Checksum written to installer\checksums.txt" -ForegroundColor Cyan
-Write-Host "SHA-256: $hash" -ForegroundColor Cyan
+$sbomName = "sbom.cdx.json"
+$sbomPath = "installer\$sbomName"
+
+# Generate the SBOM (CycloneDX) of what is actually bundled in the exe and
+# check every component against OSV.dev. Mandatory for every build/release.
+# Exit code 2 = known vulnerabilities: the build is stopped so a vulnerable
+# release cannot be published by mistake (OSV offline only prints a warning).
+Write-Host "Generating SBOM and checking vulnerabilities..." -ForegroundColor Yellow
+python generate_sbom.py --installer $exePath --output $sbomPath --check-vulns
+if ($LASTEXITCODE -eq 2) {
+    Write-Host "Known vulnerabilities in bundled components (see above). Aborting." -ForegroundColor Red
+    exit 1
+}
+if ($LASTEXITCODE -ne 0) {
+    Write-Host "SBOM generation failed. Aborting." -ForegroundColor Red
+    exit 1
+}
+
+# Generate SHA-256 checksums for the installer and the SBOM.
+# Written as UTF-8 WITHOUT BOM and with LF line endings, so the file also
+# verifies with "sha256sum -c checksums.txt" on Linux/macOS.
+$hash     = (Get-FileHash $exePath -Algorithm SHA256).Hash.ToLower()
+$sbomHash = (Get-FileHash $sbomPath -Algorithm SHA256).Hash.ToLower()
+$checksums = "$hash  $exeName`n$sbomHash  $sbomName`n"
+$utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+[System.IO.File]::WriteAllText((Join-Path $PWD "installer\checksums.txt"), $checksums, $utf8NoBom)
+Write-Host "Checksums written to installer\checksums.txt" -ForegroundColor Cyan
+Write-Host "SHA-256 installer: $hash" -ForegroundColor Cyan
+Write-Host "SHA-256 SBOM:      $sbomHash" -ForegroundColor Cyan
 
 Write-Host "Done! Installer ready in: installer\SSM-Manager-v2.12-setup.exe" -ForegroundColor Green

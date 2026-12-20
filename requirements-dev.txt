@@ -5,3 +5,6 @@
 # pillow < 13.0.0 has multiple CRITICAL CVEs (e.g. CVE-2026-112393, CVE-2026-112398).
 pillow==13.0.0
 pymupdf==1.27.2.2
+# Official OWASP CycloneDX library, used by tests/test_sbom.py to validate the
+# SBOM written by generate_sbom.py against the CycloneDX JSON schema.
+cyclonedx-python-lib[json-validation]==11.14.0
