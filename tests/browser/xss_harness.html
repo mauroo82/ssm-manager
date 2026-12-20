@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<meta name="ssm-api-token" content="test-token">
+<title>PENDING</title>
+</head>
+<body>
+<div id="list"></div>
+<div id="details"></div>
+<div id="winPasswordResult"></div><button id="winDecryptBtn"></button><textarea id="winPemKey">PEM</textarea>
+<div class="toast-container"></div>
+<script src="bootstrap.bundle.min.js"></script>
+<script src="app_under_test.js"></script>
+<script>
+// Do not run the real init (it would call the backend).
+app.init = () => {};
+window.__xss = 0;
+
+// Payloads: HTML injection (text and attribute contexts) and JS-string
+// breakout for inline onclick handlers. Each one increments window.__xss
+// if it ever executes.
+const HTML = '<img src=x onerror="window.__xss++">';
+const ATTR = '"><img src=x onerror="window.__xss++">';
+const JSQ  = "');window.__xss++;//";
+const JSDQ = '");window.__xss++;//';
+const ALL  = HTML + ATTR + JSQ + JSDQ;
+
+document.addEventListener('DOMContentLoaded', async () => {
+  const calls = [];
+  try {
+    app.elements = { instancesList: document.getElementById('list') };
+    app.instances = [
+      { id: 'i-0123456789abcdef0', name: ALL, state: HTML, type: ATTR, os: 'Linux' + HTML, has_ssm: true },
+      { id: 'i-x' + JSQ + JSDQ + ATTR, name: 'evil-id', state: 'running', type: 't3', os: 'Windows', has_ssm: true },
+    ];
+    app.connections = [
+      { id: JSQ + JSDQ + ATTR, instanceId: 'i-0123456789abcdef0', type: 'Custom Port' + HTML,
+        localPort: ATTR, remotePort: HTML, timestamp: new Date() },
+      { id: 'c2', instanceId: 'i-0123456789abcdef0', type: 'Custom Port',
+        localPort: ATTR, remotePort: HTML, timestamp: new Date() },
+    ];
+    // Record calls instead of hitting the backend.
+    ['startSSH','startRDP','showCustomPortModal','showInstanceDetails','toggleInstanceExpand',
+     'terminateConnection','openFileTransfer','copyToClipboard']
+      .forEach(m => app[m] = (...a) => calls.push(m + ':' + a.join('|').length));
+
+    app.instances.forEach(i => document.getElementById('list').appendChild(app.createInstanceCard(i)));
+    app.renderConnections();
+    document.getElementById('details').innerHTML =
+      '<table>' + app.createDetailRow('Name', ALL) + app.createDetailRow(HTML, ATTR) + '</table>';
+    app.showToast(ALL, 'danger');
+
+    // Windows password result path: backend error + password containing payloads.
+    window.fetch = async () => ({ ok: true, json: async () => ({ password: ALL }) });
+    await app.decryptWindowsPassword('i-0123456789abcdef0');
+
+    // Missing-dependency banner: one tool missing (with payloads in the data),
+    // one present. Exactly one install link must be rendered.
+    window.fetch = async () => ({ ok: true, json: async () => ({
+      all_ok: false,
+      tools: [
+        { name: 'AWS CLI' + HTML, found: false, install_url: 'https://docs.aws.amazon.com/' + ATTR },
+        { name: 'Plugin', found: true, install_url: 'https://docs.aws.amazon.com/ok' },
+      ] }) });
+    await app.checkDependencies();
+    const banner = document.getElementById('dependencyBanner');
+    if (!banner) calls.push('ERROR:no dependency banner');
+    else if (banner.querySelectorAll('a').length !== 1) calls.push('ERROR:banner links');
+
+    // Simulate the user clicking every button that has an inline handler.
+    document.querySelectorAll('[onclick], #winPasswordCopyBtn').forEach(b => b.click());
+  } catch (e) {
+    calls.push('ERROR:' + e.message);
+  }
+  setTimeout(() => {
+    const r = `XSS=${window.__xss} CALLS=${calls.length} ${calls.filter(c => c.startsWith('ERROR')).join(';')}`; document.title = r; console.log("RESULT " + r);
+  }, 1000);
+});
+</script>
+</body>
+</html>
