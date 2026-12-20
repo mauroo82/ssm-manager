@@ -300,39 +300,47 @@ Official reference: [Verify SSM Agent connectivity](https://docs.aws.amazon.com/
 > [!NOTE]
 > Don't want to trust a pre-built binary? Build it yourself in under 5 minutes — you get a binary you compiled from code you can read.
 
-**Prerequisites:** Python 3.12 or 3.13 (the pinned PyInstaller version does not support 3.14+ yet), [Inno Setup 6](https://jrsoftware.org/isdl.php)
+**Prerequisites:** [Python 3.14](https://www.python.org/downloads/windows/) (`py -3.14` must work), [Inno Setup 6](https://jrsoftware.org/isdl.php)
+
+Two virtual environments are used on purpose:
+
+| Venv | Contents | Used for |
+|---|---|---|
+| `.venv-build` | **only** `requirements.txt` | `build.ps1` (always, whatever venv is active) |
+| `.venv` | `requirements.txt` + `requirements-dev.txt` | running the app from source and the tests |
+
+PyInstaller bundles optional packages it finds in the build environment, so development tools must never be installed in `.venv-build`. `build.ps1` verifies this (`check_build_env.py`) and refuses to build from a polluted or outdated environment.
 
 ```powershell
 # 1. Clone the repo
 git clone https://github.com/mauroo82/ssm-manager.git
 cd ssm-manager
 
-# 2. Create and activate a virtual environment
-python -m venv .venv
-.venv\Scripts\activate
+# 2. Clean build venv (only runtime dependencies)
+py -3.14 -m venv .venv-build
+.venv-build\Scripts\python.exe -m pip install -r requirements.txt
 
-# 3. Install dependencies
-pip install -r requirements.txt
+# 3. (Optional) Dev venv for running from source and the tests
+py -3.14 -m venv .venv
+.venv\Scripts\python.exe -m pip install -r requirements.txt -r requirements-dev.txt
+.venv\Scripts\python.exe -m unittest discover -s tests -t .
 
-# 4. (Optional) Run the automated tests
-python -m unittest discover -s tests -t .
-
-# 5. Build exe + installer (also generates the SBOM and checksums.txt)
+# 4. Build exe + installer (also generates the SBOM and checksums.txt)
 .\build.ps1
 ```
 
-`requirements-dev.txt` contains extra tools used only during development (icon generation, SBOM schema validation in the tests); they are not needed to build and are not bundled in the exe. For a build that matches the official releases, build from a venv with **only** `requirements.txt` installed: PyInstaller bundles optional packages it finds in the environment, and the SBOM will show them.
-
 The script:
-1. Cleans `build/`, `dist/`, `installer/`
-2. Runs **PyInstaller** → `dist\SSM Manager\`
-3. Runs **Inno Setup** → `installer\SSM-Manager-vX.Y-setup.exe`
-4. Runs `generate_sbom.py` → `installer\sbom.cdx.json` (CycloneDX SBOM of what PyInstaller actually bundled) and checks every component against [OSV.dev](https://osv.dev) — **the build stops if a known vulnerability is found**
-5. Generates `installer\checksums.txt` with the SHA-256 of the installer and the SBOM
+1. Checks the build environment (`.venv-build`: Python 3.14+, only `requirements.txt`, exact pinned versions)
+2. Cleans `build/`, `dist/`, `installer/`
+3. Runs **PyInstaller** → `dist\SSM Manager\`
+4. Runs **Inno Setup** → `installer\SSM-Manager-vX.Y-setup.exe`
+5. Runs `generate_sbom.py` → `installer\sbom.cdx.json` (CycloneDX SBOM of what PyInstaller actually bundled) and checks every component against [OSV.dev](https://osv.dev) — **the build stops if a known vulnerability is found**
+6. Generates `installer\checksums.txt` with the SHA-256 of the installer and the SBOM
 
 > [!IMPORTANT]
 > The build requires `--collect-all pythonnet` and `--collect-all clr_loader` flags.
-> Without these, pywebview crashes at startup on Windows. Both flags are already set in `build.ps1`.
+> Without these, pywebview crashes at startup on Windows. Both flags are already set in `build.ps1`,
+> together with `--exclude-module pythonnet._pyinstaller` (pythonnet's own build-time hook, which would otherwise pull PyInstaller itself into the exe).
 
 ---
 

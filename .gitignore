@@ -124,6 +124,8 @@ celerybeat.pid
 # Environments
 .env
 .venv
+# Extra venvs: clean build venv (.venv-build) and old-Python backups (.venv-py312)
+.venv-*/
 env/
 venv/
 ENV/

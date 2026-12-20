@@ -178,10 +178,23 @@ class Collector:
                 self.vendor_files[top] = self.vendor_files.get(top, 0) + 1
             else:
                 self.app_files += 1   # README / manifest shipped with the app
-        elif path.startswith(self.project_root + os.sep):
+        elif path.startswith(self.project_root + os.sep) and not self._in_venv(path):
             self.app_files += 1
         else:
+            # Includes files of a venv inside the project (e.g. .venv-build)
+            # that no RECORD claims: never counted as application code.
             self.unmapped.append(source)
+
+    def _in_venv(self, path: str) -> bool:
+        """True if ``path`` lies in a virtualenv or site-packages directory.
+
+        Build venvs live inside the project folder (.venv-build), so a plain
+        "under the project root" test would wrongly count their packages as
+        application files when they cannot be matched to a distribution.
+        """
+        relative = Path(path).relative_to(self.project_root).parts
+        return any(part.startswith(".venv") or part == "site-packages"
+                   for part in relative)
 
 
 def file_sha256(path: Path) -> str:
@@ -497,9 +510,15 @@ def main(argv: Optional[list] = None) -> int:
     print(f"SBOM written: {args.output} ({len(sbom['components'])} components, "
           f"{pypi} Python packages)")
     if collector.unmapped:
-        print(f"WARNING: {len(collector.unmapped)} bundled file(s) not attributed:")
+        # An incomplete SBOM must never be published. The usual cause is running
+        # this script with a different interpreter/venv than the one used for
+        # the PyInstaller build (file paths then do not match any RECORD).
+        print(f"ERROR: {len(collector.unmapped)} bundled file(s) not attributed to "
+              f"any component (first 20 below). Run generate_sbom.py with the "
+              f"Python of the venv used for the build (.venv-build).")
         for path in collector.unmapped[:20]:
             print(f"   {path}")
+        return 1
     if args.check_vulns:
         if vulns is None:
             print("Vulnerability check: SKIPPED (offline)")
